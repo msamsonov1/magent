@@ -102,6 +102,17 @@
 
             <!-- Floating Live Readout -->
             <div class="absolute top-4 left-4 z-20 glass-panel rounded-xl p-3 text-xs mono space-y-1.5 pointer-events-none select-none shadow-xl">
+                <div class="flex items-center justify-between gap-4">
+                    <span class="text-slate-400">STATUS:</span>
+                    <span id="statusBadge" class="text-emerald-400 font-semibold">LEVITATING (REPULSION)</span>
+                </div>
+                <div class="flex items-center justify-between gap-4">
+                    <span class="text-slate-400">AIR GAP:</span>
+                    <span id="gapReadout" class="text-sky-400 font-semibold">42.0 mm</span>
+                </div>
+                <div class="flex items-center justify-between gap-4">
+                    <span class="text-slate-400">FLUX DENSITY:</span>
+                    <span id="fluxReadout" class="text-amber-300 font-semibold">0.0 mT</span>
                 </div>
                 <div class="flex items-center justify-between gap-4">
                     <span class="text-slate-400">EST. LOAD FORCE:</span>
@@ -291,13 +302,25 @@
             }
 
             try {
-                const stream = await navigator.mediaDevices.getUserMedia({
-                    video: { facingMode: 'environment' },
-                    audio: false
-                });
+                let stream;
+                try {
+                    // Prefer the rear camera on mobile devices
+                    stream = await navigator.mediaDevices.getUserMedia({
+                        video: { facingMode: { ideal: 'environment' } },
+                        audio: false
+                    });
+                } catch (firstErr) {
+                    // Fallback to any available camera (e.g. desktop webcam)
+                    stream = await navigator.mediaDevices.getUserMedia({
+                        video: true,
+                        audio: false
+                    });
+                }
                 state.cameraStream = stream;
                 cameraFeed.srcObject = stream;
+                cameraFeed.setAttribute('playsinline', '');
                 cameraFeed.classList.remove('hidden');
+                await cameraFeed.play();
                 state.cameraOn = true;
                 btnCameraText.textContent = 'Turn Camera Off';
                 btnCamera.className = "flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/50 text-rose-300 font-semibold transition cursor-pointer";
@@ -305,11 +328,65 @@
                 toggleVirtualMagnets.checked = false;
                 interactiveHint.innerHTML = '📷 Align the animated waves with your real magnets. Drag up/down to adjust gap height.';
             } catch (err) {
-                showCameraMsg('Could not access camera. Please allow camera permission and try again.');
+                console.error('Camera error:', err);
+                showCameraMsg(`Camera error: ${err.name || 'Denied'} — ${err.message || 'Please allow camera permission in your browser settings.'}`);
             }
         }
 
         btnCamera.addEventListener('click', toggleCamera);
+
+        let width = 0;
+        let height = 0;
+
+        function resizeCanvas() {
+            const dpr = window.devicePixelRatio || 1;
+            const rect = canvas.parentElement.getBoundingClientRect();
+            width = rect.width;
+            height = rect.height;
+            canvas.width = width * dpr;
+            canvas.height = height * dpr;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+        window.addEventListener('resize', resizeCanvas);
+
+        function updateModeUI() {
+            if (state.mode === 'repel') {
+                btnRepel.className = "px-3 py-2.5 rounded-xl text-xs font-semibold border transition-all bg-emerald-500/20 border-emerald-500/60 text-emerald-300 shadow-lg shadow-emerald-950/50";
+                btnAttract.className = "px-3 py-2.5 rounded-xl text-xs font-semibold border transition-all bg-slate-800/60 border-slate-700 text-slate-400 hover:text-slate-200";
+                statusBadge.textContent = "LEVITATING (REPULSION)";
+                statusBadge.className = "text-emerald-400 font-semibold";
+            } else {
+                btnAttract.className = "px-3 py-2.5 rounded-xl text-xs font-semibold border transition-all bg-rose-500/20 border-rose-500/60 text-rose-300 shadow-lg shadow-rose-950/50";
+                btnRepel.className = "px-3 py-2.5 rounded-xl text-xs font-semibold border transition-all bg-slate-800/60 border-slate-700 text-slate-400 hover:text-slate-200";
+                statusBadge.textContent = "ATTRACTING (SNAP DOWN)";
+                statusBadge.className = "text-rose-400 font-semibold";
+            }
+        }
+
+        btnRepel.addEventListener('click', () => {
+            state.mode = 'repel';
+            updateModeUI();
+        });
+
+        btnAttract.addEventListener('click', () => {
+            state.mode = 'attract';
+            updateModeUI();
+        });
+
+        heightSlider.addEventListener('input', (e) => {
+            state.bouncing = false;
+            const val = parseFloat(e.target.value);
+            state.gapMM = val;
+            state.targetGapMM = val;
+            heightLabel.textContent = `${Math.round(val)} mm`;
+        });
+
+        waveSpeedSlider.addEventListener('input', (e) => {
+            state.waveSpeed = parseFloat(e.target.value);
+            waveSpeedLabel.textContent = `${state.waveSpeed.toFixed(1)}x`;
+        });
+
+        strengthSlider.addEventListener('input', (e) => {
             state.strength = parseFloat(e.target.value) / 100;
             strengthLabel.textContent = `${e.target.value}%`;
         });
@@ -580,10 +657,6 @@
                 }
                 ctx.restore();
             }
-            for (let y = 0; y < height; y += gridSize) {
-                ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke();
-            }
-            ctx.restore();
 
             // Geometry positions mirroring the user's photo (left & right magnet pairs)
             const centerX = width / 2;
