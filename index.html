@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Magnetic Levitation Field Visualizer</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0b0f19;
+            color: #e2e8f0;
+            overflow-x: hidden;
+        }
+        .mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+            cursor: ns-resize;
+        }
+        /* Custom Range Slider */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            height: 6px;
+            border-radius: 9999px;
+            background: #1e293b;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 18px;
+            width: 18px;
+            border-radius: 50%;
+            background: #38bdf8;
+            margin-top: -6px;
+            box-shadow: 0 0 10px rgba(56, 189, 248, 0.6);
+            cursor: pointer;
+            transition: transform 0.15s ease;
+        }
+        input[type=range]::-webkit-slider-thumb:hover {
+            transform: scale(1.15);
+        }
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.78);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(148, 163, 184, 0.15);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Top Header -->
+    <header class="w-full px-4 sm:px-6 py-3 glass-panel border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 z-20">
+        <div class="flex items-center gap-3">
+            <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-red-500 via-purple-600 to-blue-600 flex items-center justify-center shadow-lg shadow-blue-900/30">
+                <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">MagLev Field & Wave Visualizer</h1>
+                <p class="text-xs text-slate-400">Real-time simulation inspired by your dual-rotor magnetic levitation setup</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-3 text-xs mono">
+            <button id="btnCamera" class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-300 font-semibold transition cursor-pointer">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                </svg>
+                <span id="btnCameraText">Turn Camera On</span>
+            </button>
+            <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-500/10 border border-red-500/30 text-red-400">
+                <span class="w-2.5 h-2.5 rounded-full bg-red-500"></span> North (N)
+            </div>
+            <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-500/10 border border-blue-500/30 text-blue-400">
+                <span class="w-2.5 h-2.5 rounded-full bg-blue-500"></span> South (S)
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="flex-1 flex flex-col lg:flex-row relative overflow-hidden">
+        
+        <!-- Live Simulation Canvas -->
+        <div class="relative flex-1 min-h-[420px] sm:min-h-[520px] lg:min-h-0 bg-[#070b14]">
+            <!-- Live Camera Feed (Behind Canvas) -->
+            <video id="cameraFeed" autoplay playsinline muted class="hidden absolute inset-0 w-full h-full object-cover z-0"></video>
+            <canvas id="magCanvas" class="relative z-10"></canvas>
+
+            <!-- Camera Error / Info Banner -->
+            <div id="cameraMsg" class="hidden absolute top-4 right-4 z-20 max-w-xs glass-panel rounded-xl px-3.5 py-2.5 text-xs text-amber-200 border border-amber-500/40 shadow-xl"></div>
+
+            <!-- Floating Live Readout -->
+            <div class="absolute top-4 left-4 z-20 glass-panel rounded-xl p-3 text-xs mono space-y-1.5 pointer-events-none select-none shadow-xl">
+                </div>
+                <div class="flex items-center justify-between gap-4">
+                    <span class="text-slate-400">EST. LOAD FORCE:</span>
+                    <span id="forceReadout" class="text-purple-300 font-semibold">1.42 N</span>
+                </div>
+            </div>
+
+            <!-- Interactive Hint -->
+            <div id="interactiveHint" class="absolute bottom-4 left-4 z-20 glass-panel rounded-lg px-3 py-1.5 text-[11px] text-slate-300 pointer-events-none">
+                💡 Drag the <span class="text-yellow-400 font-semibold">yellow rotor rod</span> up/down directly on the canvas to test magnetic resistance.
+            </div>
+        </div>
+
+        <!-- Controls Sidebar -->
+        <aside class="w-full lg:w-80 glass-panel border-t lg:border-t-0 lg:border-l border-slate-800 p-5 flex flex-col gap-5 z-10 overflow-y-auto">
+            
+            <!-- Polarity Mode -->
+            <div>
+                <label class="text-xs font-semibold uppercase tracking-wider text-slate-400 block mb-2.5">Magnetic Configuration</label>
+                <div class="grid grid-cols-2 gap-2">
+                    <button id="btnRepel" class="px-3 py-2.5 rounded-xl text-xs font-semibold border transition-all bg-emerald-500/20 border-emerald-500/60 text-emerald-300 shadow-lg shadow-emerald-950/50">
+                        Repulsion<br><span class="text-[10px] font-normal opacity-80">Levitate (S ↔ S)</span>
+                    </button>
+                    <button id="btnAttract" class="px-3 py-2.5 rounded-xl text-xs font-semibold border transition-all bg-slate-800/60 border-slate-700 text-slate-400 hover:text-slate-200">
+                        Attraction<br><span class="text-[10px] font-normal opacity-80">Snap Down (S ↔ N)</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Sliders -->
+            <div class="space-y-4">
+                <!-- Levitation Height -->
+                <div>
+                    <div class="flex justify-between text-xs mb-1.5">
+                        <span class="text-slate-300 font-medium">Rotor Height (Gap)</span>
+                        <span id="heightLabel" class="mono text-sky-400">42 mm</span>
+                    </div>
+                    <input id="heightSlider" type="range" min="10" max="100" value="42" class="w-full">
+                </div>
+
+                <!-- Field Wave Speed / Pulse -->
+                <div>
+                    <div class="flex justify-between text-xs mb-1.5">
+                        <span class="text-slate-300 font-medium">Wave Pulse Speed</span>
+                        <span id="waveSpeedLabel" class="mono text-sky-400">1.5x</span>
+                    </div>
+                    <input id="waveSpeedSlider" type="range" min="0" max="4" step="0.1" value="1.5" class="w-full">
+                </div>
+
+                <!-- Magnet Strength -->
+                <div>
+                    <div class="flex justify-between text-xs mb-1.5">
+                        <span class="text-slate-300 font-medium">Magnet Strength</span>
+                        <span id="strengthLabel" class="mono text-sky-400">100%</span>
+                    </div>
+                    <input id="strengthSlider" type="range" min="40" max="160" value="100" class="w-full">
+                </div>
+            </div>
+
+            <!-- Visualization Toggles -->
+            <div class="space-y-2.5 pt-2 border-t border-slate-800/80">
+                <label class="text-xs font-semibold uppercase tracking-wider text-slate-400 block mb-2">Visualization Layers</label>
+                
+                <label class="flex items-center justify-between p-2.5 rounded-xl bg-slate-900/60 border border-slate-800 cursor-pointer hover:border-slate-700 transition">
+                    <span class="text-xs text-slate-200">Animated Field Waves</span>
+                    <input id="toggleWaves" type="checkbox" checked class="w-4 h-4 accent-sky-400 rounded">
+                </label>
+
+                <label class="flex items-center justify-between p-2.5 rounded-xl bg-slate-900/60 border border-slate-800 cursor-pointer hover:border-slate-700 transition">
+                    <span class="text-xs text-slate-200">Magnetic Flux Lines</span>
+                    <input id="toggleLines" type="checkbox" checked class="w-4 h-4 accent-sky-400 rounded">
+                </label>
+
+                <label class="flex items-center justify-between p-2.5 rounded-xl bg-slate-900/60 border border-slate-800 cursor-pointer hover:border-slate-700 transition">
+                    <span class="text-xs text-slate-200">Flux Vector Arrows</span>
+                    <input id="toggleArrows" type="checkbox" checked class="w-4 h-4 accent-sky-400 rounded">
+                </label>
+
+                <label class="flex items-center justify-between p-2.5 rounded-xl bg-slate-900/60 border border-slate-800 cursor-pointer hover:border-slate-700 transition">
+                    <span class="text-xs text-slate-200">Flux Density Glow</span>
+                    <input id="toggleGlow" type="checkbox" checked class="w-4 h-4 accent-sky-400 rounded">
+                </label>
+
+                <label class="flex items-center justify-between p-2.5 rounded-xl bg-slate-900/60 border border-slate-800 cursor-pointer hover:border-slate-700 transition">
+                    <span class="text-xs text-slate-200">Show 3D Virtual Magnets</span>
+                    <input id="toggleVirtualMagnets" type="checkbox" checked class="w-4 h-4 accent-sky-400 rounded">
+                </label>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="mt-auto pt-3 flex gap-2">
+                <button id="btnBounce" class="flex-1 py-2.5 px-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-xs transition shadow-lg shadow-sky-500/20">
+                    Test Levitation Bounce
+                </button>
+                <button id="btnReset" class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-xs transition border border-slate-700">
+                    Reset
+                </button>
+            </div>
+
+            <!-- Note about real phone sensors -->
+            <div class="p-3 rounded-xl bg-slate-900/80 border border-slate-800 text-[11px] leading-relaxed text-slate-400">
+                <strong class="text-slate-200">Physics Note:</strong> In your photo, the blue/red disc magnets on the yellow rod repel the fixed lower magnets below them. Moving them closer compresses the magnetic field lines, increasing the upward restoring force.
+            </div>
+        </aside>
+    </main>
+
+    <script>
+        const canvas = document.getElementById('magCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // UI Elements
+        const btnRepel = document.getElementById('btnRepel');
+        const btnAttract = document.getElementById('btnAttract');
+        const heightSlider = document.getElementById('heightSlider');
+        const waveSpeedSlider = document.getElementById('waveSpeedSlider');
+        const strengthSlider = document.getElementById('strengthSlider');
+        const toggleWaves = document.getElementById('toggleWaves');
+        const toggleLines = document.getElementById('toggleLines');
+        const toggleArrows = document.getElementById('toggleArrows');
+        const toggleGlow = document.getElementById('toggleGlow');
+        const toggleVirtualMagnets = document.getElementById('toggleVirtualMagnets');
+        const btnCamera = document.getElementById('btnCamera');
+        const btnCameraText = document.getElementById('btnCameraText');
+        const cameraFeed = document.getElementById('cameraFeed');
+        const cameraMsg = document.getElementById('cameraMsg');
+        const interactiveHint = document.getElementById('interactiveHint');
+        const btnBounce = document.getElementById('btnBounce');
+        const btnReset = document.getElementById('btnReset');
+
+        const statusBadge = document.getElementById('statusBadge');
+        const gapReadout = document.getElementById('gapReadout');
+        const fluxReadout = document.getElementById('fluxReadout');
+        const forceReadout = document.getElementById('forceReadout');
+        const heightLabel = document.getElementById('heightLabel');
+        const waveSpeedLabel = document.getElementById('waveSpeedLabel');
+        const strengthLabel = document.getElementById('strengthLabel');
+
+        // Simulation State
+        let state = {
+            mode: 'repel', // 'repel' or 'attract'
+            gapMM: 42,
+            targetGapMM: 42,
+            velocity: 0,
+            waveSpeed: 1.5,
+            strength: 1.0,
+            phase: 0,
+            isDragging: false,
+            bouncing: false,
+            cameraOn: false,
+            cameraStream: null,
+            time: 0
+        };
+
+        // Camera Toggle Logic
+        function showCameraMsg(text) {
+            cameraMsg.textContent = text;
+            cameraMsg.classList.remove('hidden');
+            clearTimeout(showCameraMsg._timer);
+            showCameraMsg._timer = setTimeout(() => {
+                cameraMsg.classList.add('hidden');
+            }, 5000);
+        }
+
+        async function stopCamera() {
+            if (state.cameraStream) {
+                state.cameraStream.getTracks().forEach(track => track.stop());
+                state.cameraStream = null;
+            }
+            cameraFeed.srcObject = null;
+            cameraFeed.classList.add('hidden');
+            state.cameraOn = false;
+            btnCameraText.textContent = 'Turn Camera On';
+            btnCamera.className = "flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-300 font-semibold transition cursor-pointer";
+            toggleVirtualMagnets.checked = true;
+            interactiveHint.innerHTML = '💡 Drag the <span class="text-yellow-400 font-semibold">yellow rotor rod</span> up/down directly on the canvas to test magnetic resistance.';
+        }
+
+        async function toggleCamera() {
+            if (state.cameraOn) {
+                stopCamera();
+                return;
+            }
+
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                showCameraMsg('Camera API is not supported in this browser or context (requires HTTPS).');
+                return;
+            }
+
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: 'environment' },
+                    audio: false
+                });
+                state.cameraStream = stream;
+                cameraFeed.srcObject = stream;
+                cameraFeed.classList.remove('hidden');
+                state.cameraOn = true;
+                btnCameraText.textContent = 'Turn Camera Off';
+                btnCamera.className = "flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/50 text-rose-300 font-semibold transition cursor-pointer";
+                // Hide virtual magnets by default so the real magnets show through clearly
+                toggleVirtualMagnets.checked = false;
+                interactiveHint.innerHTML = '📷 Align the animated waves with your real magnets. Drag up/down to adjust gap height.';
+            } catch (err) {
+                showCameraMsg('Could not access camera. Please allow camera permission and try again.');
+            }
+        }
+
+        btnCamera.addEventListener('click', toggleCamera);
+            state.strength = parseFloat(e.target.value) / 100;
+            strengthLabel.textContent = `${e.target.value}%`;
+        });
+
+        btnBounce.addEventListener('click', () => {
+            state.bouncing = true;
+            state.velocity = -4.2;
+            if (state.mode === 'repel') {
+                state.gapMM = 78;
+                state.targetGapMM = 42;
+            } else {
+                state.gapMM = 68;
+                state.targetGapMM = 12;
+            }
+        });
+
+        btnReset.addEventListener('click', () => {
+            state.mode = 'repel';
+            state.gapMM = 42;
+            state.targetGapMM = 42;
+            state.velocity = 0;
+            state.bouncing = false;
+            state.waveSpeed = 1.5;
+            state.strength = 1.0;
+            heightSlider.value = 42;
+            waveSpeedSlider.value = 1.5;
+            strengthSlider.value = 100;
+            heightLabel.textContent = "42 mm";
+            waveSpeedLabel.textContent = "1.5x";
+            strengthLabel.textContent = "100%";
+            updateModeUI();
+        });
+
+        // Direct Canvas Dragging Interaction
+        function getPointerY(e) {
+            const rect = canvas.getBoundingClientRect();
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            return clientY - rect.top;
+        }
+
+        canvas.addEventListener('pointerdown', (e) => {
+            state.isDragging = true;
+            state.bouncing = false;
+            updateGapFromPointer(e);
+        });
+
+        window.addEventListener('pointermove', (e) => {
+            if (!state.isDragging) return;
+            updateGapFromPointer(e);
+        });
+
+        window.addEventListener('pointerup', () => {
+            state.isDragging = false;
+        });
+
+        function updateGapFromPointer(e) {
+            const py = getPointerY(e);
+            const baseY = height * 0.72;
+            const rawDist = baseY - py - 58;
+            const mm = Math.max(10, Math.min(100, rawDist / 2.2));
+            state.gapMM = mm;
+            state.targetGapMM = mm;
+            heightSlider.value = mm;
+            heightLabel.textContent = `${Math.round(mm)} mm`;
+        }
+
+        // Helper: Draw a 2-pole disc magnet (blue/red like user's photo)
+        function drawDiscMagnet(x, y, w, h, leftColor, rightColor, labelLeft, labelRight) {
+            // Subtle drop shadow
+            ctx.save();
+            ctx.shadowColor = 'rgba(0,0,0,0.5)';
+            ctx.shadowBlur = 12;
+            ctx.shadowOffsetY = 5;
+
+            // Left Half
+            ctx.fillStyle = leftColor;
+            ctx.beginPath();
+            ctx.roundRect(x - w / 2, y - h / 2, w / 2, h, [8, 0, 0, 8]);
+            ctx.fill();
+
+            // Right Half
+            ctx.fillStyle = rightColor;
+            ctx.beginPath();
+            ctx.roundRect(x, y - h / 2, w / 2, h, [0, 8, 8, 0]);
+            ctx.fill();
+
+            ctx.restore();
+
+            // Center seam highlight
+            ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(x, y - h / 2 + 1);
+            ctx.lineTo(x, y + h / 2 - 1);
+            ctx.stroke();
+
+            // Outer bevel border
+            ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.roundRect(x - w / 2, y - h / 2, w, h, 8);
+            ctx.stroke();
+
+            // Pole letters
+            ctx.fillStyle = 'rgba(255,255,255,0.9)';
+            ctx.font = 'bold 11px JetBrains Mono, monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(labelLeft, x - w / 4, y);
+            ctx.fillText(labelRight, x + w / 4, y);
+        }
+
+        // Draw animated magnetic waves radiating from magnets
+        function drawFieldWaves(cx, topY, botY, isRepel) {
+            const waveCount = 5;
+            const maxRadius = 115 * state.strength;
+
+            ctx.save();
+            for (let i = 0; i < waveCount; i++) {
+                const progress = ((state.phase * 0.45 + i / waveCount) % 1);
+                const radius = 18 + progress * maxRadius;
+                const alpha = (1 - progress) * 0.42 * state.strength;
+
+                ctx.lineWidth = 2 * (1 - progress * 0.5);
+
+                if (isRepel) {
+                    // Compressing green/cyan/blue waves
+                    ctx.strokeStyle = `rgba(56, 189, 248, ${alpha})`;
+                    // Bottom magnet wave pushing up (flattened near top magnet)
+                    ctx.beginPath();
+                    const squish = Math.min(1, (botY - topY) / (radius * 1.4));
+                    ctx.ellipse(cx, botY - 12, radius, radius * 0.45 * squish, 0, Math.PI, Math.PI * 2);
+                    ctx.stroke();
+
+                    // Top magnet wave pushing down
+                    ctx.strokeStyle = `rgba(129, 140, 248, ${alpha})`;
+                    ctx.beginPath();
+                    ctx.ellipse(cx, topY + 12, radius, radius * 0.45 * squish, 0, 0, Math.PI);
+                    ctx.stroke();
+                } else {
+                    // Attracting warm magenta/amber waves pulling together
+                    ctx.strokeStyle = `rgba(244, 63, 94, ${alpha})`;
+                    ctx.beginPath();
+                    ctx.ellipse(cx, (topY + botY) / 2, radius * 0.75, Math.max(8, (botY - topY) * 0.48 * progress), 0, 0, Math.PI * 2);
+                    ctx.stroke();
+                }
+            }
+            ctx.restore();
+        }
+
+        // Draw magnetic flux lines between a pair of magnets
+        function drawFluxLines(cx, topY, botY, isRepel) {
+            const gap = botY - topY;
+            const numLines = 6;
+            const showArrows = toggleArrows.checked;
+
+            ctx.save();
+            for (let i = 1; i <= numLines; i++) {
+                const spread = (i / numLines) * 85 * state.strength;
+                const midY = (topY + botY) / 2;
+
+                // Animated dash offset for wave flow visual
+                ctx.lineDashOffset = -state.phase * 28;
+                ctx.setLineDash([8, 6]);
+                ctx.lineWidth = 1.6 + (1 - i / numLines) * 1.1;
+
+                if (isRepel) {
+                    // Lines bend outward sharply away from each other (no crossing!)
+                    ctx.strokeStyle = `rgba(56, 189, 248, ${0.75 - i * 0.08})`;
+
+                    // Lower magnet left & right deflecting loops
+                    [-1, 1].forEach(dir => {
+                        ctx.beginPath();
+                        ctx.moveTo(cx + dir * (i * 3.5), botY - 14);
+                        ctx.bezierCurveTo(
+                            cx + dir * (spread * 0.65), midY + gap * 0.14,
+                            cx + dir * (spread * 1.35), midY + 4,
+                            cx + dir * (spread * 1.65), botY + 34
+                        );
+                        ctx.stroke();
+
+                        // Upper magnet left & right deflecting loops
+                        ctx.strokeStyle = `rgba(96, 165, 250, ${0.75 - i * 0.08})`;
+                        ctx.beginPath();
+                        ctx.moveTo(cx + dir * (i * 3.5), topY + 14);
+                        ctx.bezierCurveTo(
+                            cx + dir * (spread * 0.65), midY - gap * 0.14,
+                            cx + dir * (spread * 1.35), midY - 4,
+                            cx + dir * (spread * 1.65), topY - 34
+                        );
+                        ctx.stroke();
+
+                        // Optional small directional arrow near center gap
+                        if (showArrows && i % 2 === 1) {
+                            ctx.setLineDash([]);
+                            const ax = cx + dir * (spread * 0.85);
+                            const ay = midY + 10;
+                            ctx.fillStyle = '#38bdf8';
+                            ctx.beginPath();
+                            ctx.arc(ax, ay, 2.2, 0, Math.PI * 2);
+                            ctx.fill();
+                            ctx.setLineDash([8, 6]);
+                        }
+                    });
+                } else {
+                    // Attraction: direct curving flux bridges connecting top to bottom
+                    ctx.strokeStyle = `rgba(251, 113, 133, ${0.85 - i * 0.09})`;
+                    [-1, 1].forEach(dir => {
+                        ctx.beginPath();
+                        ctx.moveTo(cx + dir * (i * 4.5), topY + 14);
+                        ctx.bezierCurveTo(
+                            cx + dir * (spread * 0.85), topY + gap * 0.35,
+                            cx + dir * (spread * 0.85), botY - gap * 0.35,
+                            cx + dir * (i * 4.5), botY - 14
+                        );
+                        ctx.stroke();
+                    });
+                }
+            }
+            ctx.restore();
+        }
+
+        // Main Animation Loop
+        function animate() {
+            state.time += 0.016;
+            state.phase += 0.03 * state.waveSpeed;
+
+            // Spring physics when bouncing
+            if (state.bouncing && !state.isDragging) {
+                const k = 0.09; // spring stiffness
+                const damping = 0.88;
+                const force = (state.targetGapMM - state.gapMM) * k;
+                state.velocity = (state.velocity + force) * damping;
+                state.gapMM += state.velocity;
+
+                if (Math.abs(state.velocity) < 0.02 && Math.abs(state.targetGapMM - state.gapMM) < 0.1) {
+                    state.gapMM = state.targetGapMM;
+                    state.velocity = 0;
+                    state.bouncing = false;
+                }
+                heightSlider.value = state.gapMM;
+                heightLabel.textContent = `${Math.round(state.gapMM)} mm`;
+            }
+
+            // Compute live physics metrics (inverse-square inspired)
+            const gapMeters = state.gapMM / 1000;
+            const fluxDensity = Math.min(999, (0.28 * state.strength) / Math.pow(gapMeters + 0.018, 1.45) * 10);
+            const forceN = (0.0024 * Math.pow(state.strength, 2)) / Math.pow(gapMeters + 0.02, 2);
+
+            gapReadout.textContent = `${state.gapMM.toFixed(1)} mm`;
+            fluxReadout.textContent = `${fluxDensity.toFixed(1)} mT`;
+            forceReadout.textContent = `${forceN.toFixed(2)} N`;
+
+            // Clear background
+            ctx.clearRect(0, 0, width, height);
+
+            // Subtle scientific grid background (hidden when camera is active for clarity)
+            if (!state.cameraOn) {
+                ctx.save();
+                ctx.strokeStyle = 'rgba(148, 163, 184, 0.055)';
+                ctx.lineWidth = 1;
+                const gridSize = 36;
+                for (let x = 0; x < width; x += gridSize) {
+                    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke();
+                }
+                for (let y = 0; y < height; y += gridSize) {
+                    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke();
+                }
+                ctx.restore();
+            }
+            for (let y = 0; y < height; y += gridSize) {
+                ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke();
+            }
+            ctx.restore();
+
+            // Geometry positions mirroring the user's photo (left & right magnet pairs)
+            const centerX = width / 2;
+            const baseY = height * 0.72;
+            const pairOffset = Math.min(200, width * 0.28);
+            const leftX = centerX - pairOffset;
+            const rightX = centerX + pairOffset;
+
+            const topY = baseY - 58 - state.gapMM * 2.2;
+            const botY = baseY;
+
+            // Optional Flux Density Center Glow
+            if (toggleGlow.checked) {
+                [leftX, rightX].forEach(mx => {
+                    const grad = ctx.createRadialGradient(mx, (topY + botY) / 2, 6, mx, (topY + botY) / 2, 125 * state.strength);
+                    if (state.mode === 'repel') {
+                        grad.addColorStop(0, `rgba(56, 189, 248, ${Math.min(0.45, 0.14 + (100 - state.gapMM) * 0.004)})`);
+                        grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+                    } else {
+                        grad.addColorStop(0, `rgba(244, 63, 94, ${Math.min(0.45, 0.14 + (100 - state.gapMM) * 0.004)})`);
+                        grad.addColorStop(1, 'rgba(244, 63, 94, 0)');
+                    }
+                    ctx.fillStyle = grad;
+                    ctx.beginPath();
+                    ctx.arc(mx, (topY + botY) / 2, 125 * state.strength, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+            }
+
+            // Draw Animated Field Waves
+            if (toggleWaves.checked) {
+                drawFieldWaves(leftX, topY, botY, state.mode === 'repel');
+                drawFieldWaves(rightX, topY, botY, state.mode === 'repel');
+            }
+
+            // Draw Flux Lines
+            if (toggleLines.checked) {
+                drawFluxLines(leftX, topY, botY, state.mode === 'repel');
+                drawFluxLines(rightX, topY, botY, state.mode === 'repel');
+            }
+
+            if (toggleVirtualMagnets.checked) {
+                // Draw Dark Gray Base Platform (inspired by user's photo)
+                ctx.save();
+                const baseW = pairOffset * 2 + 120;
+                const baseGrad = ctx.createLinearGradient(0, baseY - 10, 0, baseY + 60);
+                baseGrad.addColorStop(0, '#475569');
+                baseGrad.addColorStop(1, '#1e293b');
+                ctx.fillStyle = baseGrad;
+                ctx.beginPath();
+                ctx.roundRect(centerX - baseW / 2, baseY - 6, baseW, 56, 14);
+                ctx.fill();
+                ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+
+                // Base Mounting Pegs
+                ctx.fillStyle = '#0f172a';
+                ctx.beginPath();
+                ctx.roundRect(centerX - 18, baseY - 12, 36, 12, 6);
+                ctx.fill();
+                ctx.restore();
+
+                // Draw Lower Fixed Magnets (Half-recessed into base)
+                drawDiscMagnet(leftX, botY - 8, 56, 36, '#ef4444', '#3b82f6', 'N', 'S');
+                drawDiscMagnet(rightX, botY - 8, 56, 36, '#3b82f6', '#ef4444', 'S', 'N');
+
+                // Draw Yellow Levitating Rod
+                ctx.save();
+                const rodW = baseW + 70;
+                const rodGrad = ctx.createLinearGradient(0, topY - 9, 0, topY + 9);
+                rodGrad.addColorStop(0, '#fef08a');
+                rodGrad.addColorStop(0.5, '#eab308');
+                rodGrad.addColorStop(1, '#a16207');
+                ctx.fillStyle = rodGrad;
+                ctx.shadowColor = 'rgba(0,0,0,0.45)';
+                ctx.shadowBlur = 10;
+                ctx.shadowOffsetY = 6;
+                ctx.beginPath();
+                ctx.roundRect(centerX - rodW / 2, topY - 8, rodW, 16, 8);
+                ctx.fill();
+                ctx.restore();
+
+                // Draw Upper Floating Magnets on the Yellow Rod
+                if (state.mode === 'repel') {
+                    // Same poles facing each other -> Repulsion
+                    drawDiscMagnet(leftX, topY, 64, 48, '#ef4444', '#3b82f6', 'N', 'S');
+                    drawDiscMagnet(rightX, topY, 64, 48, '#3b82f6', '#ef4444', 'S', 'N');
+                } else {
+                    // Opposite poles facing each other -> Attraction
+                    drawDiscMagnet(leftX, topY, 64, 48, '#3b82f6', '#ef4444', 'S', 'N');
+                    drawDiscMagnet(rightX, topY, 64, 48, '#ef4444', '#3b82f6', 'N', 'S');
+                }
+            }
+
+            // Force Vector Indicator in Center
+            const midCenterY = (topY + botY) / 2;
+            ctx.save();
+            ctx.strokeStyle = state.mode === 'repel' ? '#34d399' : '#fb7185';
+            ctx.fillStyle = state.mode === 'repel' ? '#34d399' : '#fb7185';
+            ctx.lineWidth = 2.5;
+            const arrowLen = Math.min(34, 12 + forceN * 5);
+
+            ctx.beginPath();
+            if (state.mode === 'repel') {
+                ctx.moveTo(centerX, midCenterY + arrowLen / 2);
+                ctx.lineTo(centerX, midCenterY - arrowLen / 2);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(centerX, midCenterY - arrowLen / 2 - 7);
+                ctx.lineTo(centerX - 6, midCenterY - arrowLen / 2 + 2);
+                ctx.lineTo(centerX + 6, midCenterY - arrowLen / 2 + 2);
+                ctx.fill();
+            } else {
+                ctx.moveTo(centerX, midCenterY - arrowLen / 2);
+                ctx.lineTo(centerX, midCenterY + arrowLen / 2);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(centerX, midCenterY + arrowLen / 2 + 7);
+                ctx.lineTo(centerX - 6, midCenterY + arrowLen / 2 - 2);
+                ctx.lineTo(centerX + 6, midCenterY + arrowLen / 2 - 2);
+                ctx.fill();
+            }
+            ctx.restore();
+
+            requestAnimationFrame(animate);
+        }
+
+        // Start animation loop on load
+        window.onload = function () {
+            resizeCanvas();
+            animate();
+        };
+    </script>
+</body>
+</html>
